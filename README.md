@@ -9,7 +9,7 @@ current public AuthSession UUID.
 
 Security properties:
 
-- CSPRNG numeric codes: 4-8 digits when explicitly configured, six digits by default; for new deployments prefer six or more and retain bounded abuse limits;
+- CSPRNG numeric codes: six digits by default; four and five digits remain available only as an explicit compatibility setting; for new deployments use at least six digits and retain bounded abuse limits;
 - HMAC-SHA-256 verifier with challenge/purpose domain separation;
 - plaintext code is never persisted;
 - single-use atomic verification;
@@ -53,3 +53,16 @@ Auth session APIs. See [CHANGELOG.md](CHANGELOG.md) for migration details.
 JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
 Encoding and stream failures abort publication with sanitized exceptions;
 credential lifecycle and compensation remain owned by the mechanism.
+
+### Security profile and compatibility
+
+Four- and five-digit codes remain supported for existing consumers; they are
+not a recommended authentication security profile. NIST SP 800-63B-4 requires
+at least six decimal digits (or equivalent) for out-of-band authentication
+secrets, together with effective account-level rate limiting. It also excludes
+email as an out-of-band authentication channel. Email delivery in this
+application-oriented package therefore does not by itself satisfy that NIST
+authenticator profile, even with longer codes. Do not represent a short or
+email-delivered code as phishing-resistant or as high-assurance MFA.
+
+See [NIST SP 800-63B-4, Authenticators](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/).
