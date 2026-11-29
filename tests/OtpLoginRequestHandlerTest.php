@@ -59,6 +59,7 @@ final class OtpLoginRequestHandlerTest extends TestCase
         };
         $failure = new \RuntimeException('Synthetic stream failure.');
         $stream = $this->createStub(StreamInterface::class);
+        $stream->method('isWritable')->willReturn(true);
         $stream->method('write')->willReturnCallback(static function (string $bytes) use ($sink, $mode, $failure): int {
             if (++$sink->calls > 1) {
                 if ($mode === 'stalled') {
@@ -91,9 +92,8 @@ final class OtpLoginRequestHandlerTest extends TestCase
             self::assertNull($response);
             self::assertSame(0, $created);
             self::assertSame(0, $queued);
-            if ($mode === 'throwing') {
-                self::assertSame($failure, $failureObserved);
-            }
+            self::assertSame('Could not write a complete authentication response.', $failureObserved->getMessage());
+            self::assertNull($failureObserved->getPrevious());
 
             return;
         }
