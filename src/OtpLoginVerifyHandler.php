@@ -79,7 +79,7 @@ final readonly class OtpLoginVerifyHandler implements RequestHandlerInterface
         $transportState = $request->getAttribute(CredentialTransportState::class);
 
         if ($transportState instanceof CredentialTransportState) {
-            $transportState->discardQueued();
+            $transportState->discardQueued(terminal: true);
         }
 
         $grant = $this->sessionIssuer->issue(

@@ -11,6 +11,7 @@ use Componenta\Auth\AuthenticationResult;
 use Componenta\Auth\AuthenticatorInterface;
 use Componenta\Auth\Http\CredentialTransportState;
 use Componenta\Auth\Http\DeniedResponseFactoryInterface;
+use Componenta\Auth\Http\PayloadStorageInterface;
 use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Otp\OtpExtractor;
 use Componenta\Auth\Otp\OtpLoginVerifyHandler;
@@ -43,15 +44,16 @@ use PHPUnit\Framework\TestCase;
 
 final class LoginTransportReplacementTest extends TestCase
 {
-    /** @return iterable<string, array{bool}> */
+    /** @return iterable<string, array{bool, bool}> */
     public static function pendingGrants(): iterable
     {
-        yield 'no pending grant' => [false];
-        yield 'pending upstream grant' => [true];
+        yield 'no pending grant' => [false, false];
+        yield 'pending upstream grant' => [true, false];
+        yield 'cleanup registers a late credential' => [true, true];
     }
 
     #[DataProvider('pendingGrants')]
-    public function testSuccessfulLoginPublishesOnlyItsNewCredential(bool $hasPendingGrant): void
+    public function testSuccessfulLoginPublishesOnlyItsNewCredential(bool $hasPendingGrant, bool $reentrant): void
     {
         $uuids = new UuidFactory();
         $identity = new readonly class($uuids->generate()) implements IdentityInterface {
@@ -89,9 +91,15 @@ final class LoginTransportReplacementTest extends TestCase
         $discarded = 0;
 
         if ($hasPendingGrant) {
+            $late = $this->createMock(PayloadStorageInterface::class);
+            $late->expects(self::never())->method('store');
             $state->queue($storage, new SessionCredentialPayload($pending));
-            $state->onDiscard(static function () use (&$discarded): void {
+            $state->onDiscard(static function () use ($state, $late, $reentrant, &$discarded): void {
                 ++$discarded;
+                if ($reentrant) {
+                    $state->queue($late, new \stdClass());
+                    $state->onDiscard(static function () use (&$discarded): void { ++$discarded; });
+                }
             });
         }
 
@@ -114,6 +122,7 @@ final class LoginTransportReplacementTest extends TestCase
         self::assertSame(204, $published->getStatusCode());
         self::assertStringContainsString($grant->credential->toString(), $published->getHeaderLine('Set-Cookie'));
         self::assertStringNotContainsString($pending->toString(), $published->getHeaderLine('Set-Cookie'));
-        self::assertSame($hasPendingGrant ? 1 : 0, $discarded);
+        self::assertSame(($hasPendingGrant ? 1 : 0) + ($reentrant ? 1 : 0), $discarded);
+        self::assertTrue($state->empty);
     }
 }
