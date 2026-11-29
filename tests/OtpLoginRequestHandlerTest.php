@@ -158,7 +158,13 @@ final class OtpLoginRequestHandlerTest extends TestCase
             $this->handler($manager, $queue, $responses)->handle(self::request());
             self::fail('The response failure must be propagated.');
         } catch (\RuntimeException $exception) {
-            self::assertSame($failure, $exception);
+            if ($failedHeader === 'Set-Cookie') {
+                self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $exception);
+                self::assertSame('Could not publish authentication cookie.', $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            } else {
+                self::assertSame($failure, $exception);
+            }
         }
     }
 
