@@ -70,7 +70,8 @@ final readonly class OtpLoginVerifyHandler implements RequestHandlerInterface
                 'Successful OTP authentication must contain evidence.',
             );
 
-        if ($this->preAuthentication->consume($request) === null) {
+        $consumed = $this->preAuthentication->consume($request);
+        if ($consumed === null || !$consumed->uuid->equals($preAuthentication->uuid)) {
             return $this->preAuthenticationPublisher->clear(
                 $this->deniedResponses->create(new InvalidCode()),
             );

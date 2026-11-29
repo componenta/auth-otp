@@ -66,3 +66,7 @@ authenticator profile, even with longer codes. Do not represent a short or
 email-delivered code as phishing-resistant or as high-assurance MFA.
 
 See [NIST SP 800-63B-4, Authenticators](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/).
+
+OTP browser login requires consumption of the exact pre-authentication
+transaction used to bind the verified challenge. A missing or mismatched
+transaction is denied and its browser binding is cleared before session issuance.
