@@ -86,3 +86,10 @@ proof increments the aggregate budget only when the conditional challenge
 update records one attempt. Revoked, exhausted or replaced challenges do not
 consume another attempt. Correct claims also match the authoritative subject,
 purpose, binding and verifier and use the stored attempt limit.
+
+A correct proof that expires during its conditional consumption write remains
+consumed but cannot reset the aggregate failure budget. A successful timely
+claim resets the budget at the observed completion time. If COMMIT alone
+subsequently delays the response past expiry, authentication is denied but the
+already committed budget reset is not undone: restoring a previous budget
+outside its transaction could overwrite concurrent failures.

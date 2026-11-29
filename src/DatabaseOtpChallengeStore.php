@@ -246,6 +246,14 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                     return [OtpVerification::invalid(), null];
                 }
 
+                $claimedAt = max($now, $this->now());
+                if ($expiresAt <= $claimedAt) {
+                    // Commit consumption, not successful authentication. A
+                    // clock correction must not revive the expired proof.
+                    // Do not reset the subject's existing failed attempts.
+                    return [OtpVerification::invalid(), null];
+                }
+
                 // Keep the mutex row: another request may already have passed
                 // its no-op INSERT and be waiting to acquire this same lock.
                 $this->database->update(self::BUDGET_TABLE)
@@ -253,7 +261,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                     ->where('purpose', $purpose->value)
                     ->values([
                         'failures' => 0,
-                        'window_started_at' => $this->format($now),
+                        'window_started_at' => $this->format($claimedAt),
                     ])
                     ->run();
 
