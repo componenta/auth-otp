@@ -73,7 +73,7 @@ final class LoginTransportReplacementTest extends TestCase
         $guard->method('check')->willReturn(null);
         $sessions = $this->createMock(AuthSessionManagerInterface::class);
         $sessions->expects(self::once())->method('create')->willReturn($grant);
-        $sessions->expects(self::once())->method('isGrantCurrent')->with($grant)->willReturn(true);
+        $sessions->expects(self::exactly(2))->method('isGrantCurrent')->with($grant)->willReturn(true);
         $policies = $this->createStub(AuthSessionPolicyProviderInterface::class);
         $policies->method('for')->willReturn(new AuthSessionPolicy(3600, 28800));
         $transaction = new PreAuthenticationTransaction($uuids->generate(), $now, $now->modify('+5 minutes'));
