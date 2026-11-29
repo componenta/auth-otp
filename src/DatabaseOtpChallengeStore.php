@@ -182,11 +182,29 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             $purpose = new OtpPurpose(
                 self::stringValue($row, 'purpose'),
             );
-            $channel = new OtpChannel(
-                self::stringValue($row, 'channel'),
-            );
             $this->acquireBudgetLock($subjectId, $purpose);
-            // The lock can wait beyond the proof's expiry or budget window.
+
+            // The first lookup only discovers the mutex key. Re-read under
+            // that lock, using a current (locking) read on MVCC databases.
+            // SQLite's compiler omits FOR UPDATE; its write lock is held.
+            $row = $this->database->select()->withDriver(
+                $this->database->getDriver(DatabaseInterface::WRITE),
+                $this->database->getPrefix(),
+            )
+                ->from(self::CHALLENGE_TABLE)
+                ->where('uuid', $challengeId->toString())
+                ->where('subject_uuid', $subjectId->toString())
+                ->where('purpose', $purpose->value)
+                ->forUpdate()
+                ->run()
+                ->fetch();
+
+            if (!is_array($row)) {
+                return [OtpVerification::invalid(), null];
+            }
+
+            $channel = new OtpChannel(self::stringValue($row, 'channel'));
+            // The lock and read can wait beyond the proof's expiry.
             $now = $this->now();
             $this->resetExpiredBudget($subjectId, $purpose, $now, $config);
 
@@ -214,13 +232,12 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ) {
                 $affected = $this->database->update(self::CHALLENGE_TABLE)
                     ->where('uuid', $challengeId->toString())
+                    ->where('subject_uuid', $subjectId->toString())
+                    ->where('purpose', $purpose->value)
                     ->where('binding', $binding)
                     ->where('verifier', $verifier)
                     ->where('consumed_at', null)
-                    ->where('attempts', '<', self::intValue(
-                        $row,
-                        'max_attempts',
-                    ))
+                    ->where('attempts', '<', new Fragment('max_attempts'))
                     ->where('expires_at', '>', $this->format($now))
                     ->values(['consumed_at' => $this->format($now)])
                     ->run();
@@ -243,13 +260,24 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 return [OtpVerification::verified($subjectId, $channel), $expiresAt];
             }
 
-            $this->database->update(self::CHALLENGE_TABLE)
+            $affected = $this->database->update(self::CHALLENGE_TABLE)
                 ->where('uuid', $challengeId->toString())
+                ->where('subject_uuid', $subjectId->toString())
+                ->where('purpose', $purpose->value)
+                ->where('binding', $binding)
+                ->where('verifier', self::stringValue($row, 'verifier'))
                 ->where('consumed_at', null)
                 ->where('attempts', '<', new Fragment('max_attempts'))
                 ->where('expires_at', '>', $this->format($now))
                 ->values(['attempts' => new Fragment('attempts + 1')])
                 ->run();
+
+            // A revoked, exhausted or replaced challenge must not spend
+            // the subject's aggregate budget when no attempt was recorded.
+            if ($affected !== 1) {
+                return [OtpVerification::invalid(), null];
+            }
+
             $failures = $this->recordFailure($subjectId, $purpose);
 
             return [
@@ -385,6 +413,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ->from(self::BUDGET_TABLE)
             ->where('subject_uuid', $subjectId->toString())
             ->where('purpose', $purpose->value)
+            ->forUpdate()
             ->run()
             ->fetch();
 
@@ -409,6 +438,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ->from(self::BUDGET_TABLE)
             ->where('subject_uuid', $subjectId->toString())
             ->where('purpose', $purpose->value)
+            ->forUpdate()
             ->run()
             ->fetch();
 

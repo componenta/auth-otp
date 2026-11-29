@@ -16,6 +16,10 @@ interface OtpChallengeStoreInterface
         OtpConfig $config,
     ): void;
 
+    /**
+     * Serialize verification with the subject/purpose failure budget. Only
+     * a recorded failed attempt spends that budget; lost claims do not.
+     */
     public function verify(
         UuidInterface $challengeId,
         string $binding,

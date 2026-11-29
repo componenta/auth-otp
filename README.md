@@ -77,3 +77,12 @@ replacement of earlier challenges. If expiry is reached after transaction
 completion, the newly committed proof is invalidated but its issuance history
 still counts toward resend and rate limits. Clock failures after persistence
 follow the same compensation policy. No expired code is returned for delivery.
+
+OTP verification discovers the subject/purpose lock from the initial lookup,
+then re-reads the challenge and budget using current reads under the lock.
+On databases supporting SELECT FOR UPDATE these reads do not use a stale
+repeatable-read snapshot; SQLite relies on its acquired write lock. A failed
+proof increments the aggregate budget only when the conditional challenge
+update records one attempt. Revoked, exhausted or replaced challenges do not
+consume another attempt. Correct claims also match the authoritative subject,
+purpose, binding and verifier and use the stored attempt limit.
