@@ -412,7 +412,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 $timezone,
             );
 
-            if ($date instanceof DateTimeImmutable) {
+            if ($date instanceof DateTimeImmutable && DateTimeImmutable::getLastErrors() === false) {
                 return $date;
             }
         }

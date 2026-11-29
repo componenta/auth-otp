@@ -214,6 +214,44 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
         );
     }
 
+    public function testInvalidStoredExpiryCannotAuthorizeOtp(): void
+    {
+        self::requireSqlite();
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock('2030-01-01T00:00:00Z', 'UTC');
+        $manager = new OtpChallengeManager(
+            new DatabaseOtpChallengeStore($database, $clock),
+            new OtpCodeGenerator(),
+            new OtpCodeMac(str_repeat('k', 32)),
+            $clock,
+            new OtpConfig(resendCooldownSeconds: 0),
+        );
+        $purpose = new OtpPurpose('authentication');
+        $issue = $manager->issue(
+            Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789aaa'),
+            Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789abc'),
+            $purpose,
+            new OtpChannel('email'),
+            'binding',
+        );
+
+        foreach (['2030-02-30 00:00:00', '2030-01-01 24:00:00.000000'] as $expiry) {
+            $database->update('auth_otp_challenges')->values(['expires_at' => $expiry])->run();
+            try {
+                $manager->verify($issue->challenge->uuid, $purpose, 'binding', $issue->code);
+                self::fail('Invalid stored expiry was accepted.');
+            } catch (\UnexpectedValueException $exception) {
+                self::assertSame('Persisted OTP timestamp is invalid.', $exception->getMessage());
+            }
+            self::assertSame(1, $database->select()->from('auth_otp_challenges')->where('consumed_at', null)->where('attempts', 0)->count());
+        }
+
+        $database->update('auth_otp_challenges')->values(['expires_at' => '2030-01-01 00:05:00.1'])->run();
+        self::assertSame(OtpVerificationStatus::Verified, $manager->verify(
+            $issue->challenge->uuid, $purpose, 'binding', $issue->code,
+        )->status);
+    }
+
     private static function manager(OtpConfig $config): OtpChallengeManager
     {
         $clock = new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
