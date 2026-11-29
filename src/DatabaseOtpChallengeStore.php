@@ -44,6 +44,10 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 $challenge->purpose,
             );
 
+            if ($challenge->expiresAt <= $this->now()) {
+                throw new \RuntimeException('OTP challenge expired before issuance completed.');
+            }
+
             $latest = $this->database->select('created_at')->withDriver(
                 $this->database->getDriver(DatabaseInterface::WRITE),
                 $this->database->getPrefix(),
@@ -113,7 +117,34 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 'expires_at' => $this->format($challenge->expiresAt),
                 'consumed_at' => null,
             ])->run();
+
+            // Roll back the replacement and retain the old challenge if
+            // the new proof cannot remain live through its write.
+            if ($challenge->expiresAt <= $this->now()) {
+                throw new \RuntimeException('OTP challenge expired before issuance completed.');
+            }
         });
+
+        $completedAt = $challenge->createdAt;
+        try {
+            $completedAt = max($completedAt, $this->now());
+            if ($challenge->expiresAt <= $completedAt) {
+                throw new \RuntimeException('OTP challenge expired before issuance completed.');
+            }
+        } catch (\Throwable $exception) {
+            // A committed issue counts towards throttling, even if its proof
+            // can no longer be delivered. Invalidate it without deleting
+            // issuance history or consulting a potentially failed clock.
+            $this->database->update(self::CHALLENGE_TABLE)
+                ->where('uuid', $challenge->uuid->toString())
+                ->where('subject_uuid', $challenge->subjectId->toString())
+                ->where('purpose', $challenge->purpose->value)
+                ->where('verifier', $verifier)
+                ->where('consumed_at', null)
+                ->values(['consumed_at' => $this->format($completedAt)])
+                ->run();
+            throw $exception;
+        }
     }
 
     #[\Override]

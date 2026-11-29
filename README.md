@@ -70,3 +70,10 @@ See [NIST SP 800-63B-4, Authenticators](https://pages.nist.gov/800-63-4/sp800-63
 OTP browser login requires consumption of the exact pre-authentication
 transaction used to bind the verified challenge. A missing or mismatched
 transaction is denied and its browser binding is cleared before session issuance.
+
+OTP issuance checks expiry after acquiring the subject lock and after inserting
+the challenge, before the transaction commits. An expired write rolls back
+replacement of earlier challenges. If expiry is reached after transaction
+completion, the newly committed proof is invalidated but its issuance history
+still counts toward resend and rate limits. Clock failures after persistence
+follow the same compensation policy. No expired code is returned for delivery.

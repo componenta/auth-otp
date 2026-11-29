@@ -8,6 +8,7 @@ use Componenta\Identity\UuidInterface;
 
 interface OtpChallengeStoreInterface
 {
+    /** Persists a challenge that is still unexpired when issuance completes, or throws. */
     public function issue(
         OtpChallenge $challenge,
         #[\SensitiveParameter]
