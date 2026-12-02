@@ -104,6 +104,21 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ])
                 ->run();
 
+            $now = $this->now();
+            $this->resetExpiredBudget(
+                $challenge->subjectId,
+                $challenge->purpose,
+                $now,
+                $config,
+            );
+            $maxAttempts = min(
+                $config->maxAttempts,
+                $this->unreservedAttempts($challenge, $now, $config),
+            );
+            if ($maxAttempts < 1) {
+                throw new OtpIssueThrottledException('OTP attempt budget is fully allocated.');
+            }
+
             $this->database->insert(self::CHALLENGE_TABLE)->values([
                 'uuid' => $challenge->uuid->toString(),
                 'subject_uuid' => $challenge->subjectId->toString(),
@@ -112,7 +127,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 'binding' => $challenge->binding,
                 'verifier' => $verifier,
                 'attempts' => 0,
-                'max_attempts' => $config->maxAttempts,
+                'max_attempts' => $maxAttempts,
                 'created_at' => $this->format($challenge->createdAt),
                 'expires_at' => $this->format($challenge->expiresAt),
                 'consumed_at' => null,
@@ -208,7 +223,9 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             $now = $this->now();
             $this->resetExpiredBudget($subjectId, $purpose, $now, $config);
 
-            if ($this->budgetReached($subjectId, $purpose, $config)) {
+            // Legacy challenges and a reduced configured limit can have more
+            // outstanding attempts than the current budget can honor.
+            if ($this->failureCount($subjectId, $purpose) >= $config->aggregateFailureLimit) {
                 return [OtpVerification::rateLimited(), null];
             }
 
@@ -409,36 +426,56 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ->run();
     }
 
-    private function budgetReached(
-        UuidInterface $subjectId,
-        OtpPurpose $purpose,
+    /**
+     * The caller holds the subject/purpose lock. Each failed proof moves one
+     * reserved attempt from its challenge into the aggregate failure count.
+     */
+    private function unreservedAttempts(
+        OtpChallenge $challenge,
+        DateTimeImmutable $now,
         OtpConfig $config,
-    ): bool {
-        $row = $this->database->select('failures')->withDriver(
+    ): int {
+        $available = $config->aggregateFailureLimit
+            - $this->failureCount($challenge->subjectId, $challenge->purpose);
+        if ($available < 1) {
+            return 0;
+        }
+
+        $rows = $this->database->select(['attempts', 'max_attempts'])->withDriver(
                 $this->database->getDriver(DatabaseInterface::WRITE),
                 $this->database->getPrefix(),
             )
-            ->from(self::BUDGET_TABLE)
-            ->where('subject_uuid', $subjectId->toString())
-            ->where('purpose', $purpose->value)
+            ->from(self::CHALLENGE_TABLE)
+            ->where('subject_uuid', $challenge->subjectId->toString())
+            ->where('purpose', $challenge->purpose->value)
+            ->where('consumed_at', null)
+            ->where('expires_at', '>', $this->format($now))
+            ->where('attempts', '<', new Fragment('max_attempts'))
+            // Each selected row reserves at least one attempt.
+            ->limit($available)
             ->forUpdate()
             ->run()
-            ->fetch();
+            ->fetchAll();
 
-        return is_array($row)
-            && self::intValue($row, 'failures')
-                >= $config->aggregateFailureLimit;
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                throw new \UnexpectedValueException('OTP challenge row is invalid.');
+            }
+            $available -= self::intValue($row, 'max_attempts')
+                - self::intValue($row, 'attempts');
+
+            if ($available < 1) {
+                return 0;
+            }
+        }
+
+        return $available;
     }
 
-    private function recordFailure(
+    private function failureCount(
         UuidInterface $subjectId,
         OtpPurpose $purpose,
     ): int {
-        $this->database->update(self::BUDGET_TABLE)
-            ->where('subject_uuid', $subjectId->toString())
-            ->where('purpose', $purpose->value)
-            ->values(['failures' => new Fragment('failures + 1')])
-            ->run();
         $row = $this->database->select('failures')->withDriver(
                 $this->database->getDriver(DatabaseInterface::WRITE),
                 $this->database->getPrefix(),
@@ -451,12 +488,23 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ->fetch();
 
         if (!is_array($row)) {
-            throw new \UnexpectedValueException(
-                'OTP failure budget row disappeared.',
-            );
+            throw new \UnexpectedValueException('OTP failure budget row disappeared.');
         }
 
         return self::intValue($row, 'failures');
+    }
+
+    private function recordFailure(
+        UuidInterface $subjectId,
+        OtpPurpose $purpose,
+    ): int {
+        $this->database->update(self::BUDGET_TABLE)
+            ->where('subject_uuid', $subjectId->toString())
+            ->where('purpose', $purpose->value)
+            ->values(['failures' => new Fragment('failures + 1')])
+            ->run();
+
+        return $this->failureCount($subjectId, $purpose);
     }
 
     private function now(): DateTimeImmutable

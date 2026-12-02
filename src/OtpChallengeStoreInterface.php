@@ -8,7 +8,13 @@ use Componenta\Identity\UuidInterface;
 
 interface OtpChallengeStoreInterface
 {
-    /** Persists a challenge that is still unexpired when issuance completes, or throws. */
+    /**
+     * Persists an unexpired challenge and atomically reserves its attempts
+     * against the subject/purpose budget. A replacement may reuse unused
+     * attempts from a superseded challenge with the same binding.
+     *
+     * @throws OtpIssueThrottledException If issuance is limited or no attempt is available.
+     */
     public function issue(
         OtpChallenge $challenge,
         #[\SensitiveParameter]
@@ -17,8 +23,8 @@ interface OtpChallengeStoreInterface
     ): void;
 
     /**
-     * Serialize verification with the subject/purpose failure budget. Only
-     * a recorded failed attempt spends that budget; lost claims do not.
+     * Serialize verification with issuance and the subject/purpose budget.
+     * A recorded failure spends one attempt from this challenge's reservation.
      */
     public function verify(
         UuidInterface $challengeId,

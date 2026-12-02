@@ -16,6 +16,8 @@ use Componenta\Auth\Otp\OtpVerificationStatus;
 use Componenta\Auth\Otp\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Clock\FrozenClock;
 use Componenta\Identity\Uuid;
+use Componenta\Identity\UuidFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class DatabaseOtpChallengeStoreTest extends TestCase
@@ -56,11 +58,14 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
     {
         self::requireSqlite();
         $config = new OtpConfig(
+            ttlSeconds: 30,
             maxAttempts: 5,
             resendCooldownSeconds: 0,
             aggregateFailureLimit: 2,
+            aggregateWindowSeconds: 60,
         );
-        $manager = self::manager($config);
+        $clock = new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
+        $manager = self::manager($config, $clock);
         $subject = Uuid::fromString(
             '018f6d5d-3f7a-7a9b-8c2f-123456789abc',
         );
@@ -111,6 +116,84 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
                 $second->code,
             )->status,
         );
+
+        $nextId = Uuid::fromString('018f6d5d-3f7a-7a9b-8c2f-123456789aa3');
+        $clock->advance('+59 seconds');
+        try {
+            $manager->issue($nextId, $subject, $purpose, $channel, $binding);
+            self::fail('Expiry must not release failed attempts before the aggregate window ends.');
+        } catch (OtpIssueThrottledException $exception) {
+            self::assertSame('OTP attempt budget is fully allocated.', $exception->getMessage());
+        }
+
+        $clock->advance('+1 second');
+        $next = $manager->issue($nextId, $subject, $purpose, $channel, $binding);
+        self::assertSame(
+            OtpVerificationStatus::Verified,
+            $manager->verify($nextId, $purpose, $binding, $next->code)->status,
+        );
+    }
+
+    public function testDifferentChannelsShareCapacityAndKeepTheirOwnReservedAttempts(): void
+    {
+        self::requireSqlite();
+        $uuids = new UuidFactory();
+        $subject = $uuids->generate();
+        $purpose = new OtpPurpose('authentication');
+        $manager = self::manager(new OtpConfig(maxAttempts: 2, resendCooldownSeconds: 0, aggregateFailureLimit: 3));
+        $email = $manager->issue($uuids->generate(), $subject, $purpose, new OtpChannel('email'), 'browser');
+        $sms = $manager->issue($uuids->generate(), $subject, $purpose, new OtpChannel('sms'), 'another-browser');
+
+        self::assertSame(OtpVerificationStatus::Invalid, $manager->verify(
+            $sms->challenge->uuid, $purpose, $sms->challenge->binding,
+            strtr($sms->code, '0123456789', '1234567890'),
+        )->status);
+        self::assertSame(OtpVerificationStatus::Invalid, $manager->verify(
+            $sms->challenge->uuid, $purpose, $sms->challenge->binding, $sms->code,
+        )->status, 'The second challenge receives only the one unreserved attempt.');
+        self::assertSame(OtpVerificationStatus::Verified, $manager->verify(
+            $email->challenge->uuid, $purpose, $email->challenge->binding, $email->code,
+        )->status);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function reservationReleaseCases(): iterable
+    {
+        yield 'expiry' => [false];
+        yield 'revocation' => [true];
+    }
+
+    #[DataProvider('reservationReleaseCases')]
+    public function testUnusedAttemptsAreReleasedWhenAChallengeEnds(bool $revoke): void
+    {
+        self::requireSqlite();
+        $clock = new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
+        $manager = self::manager(new OtpConfig(ttlSeconds: 30, resendCooldownSeconds: 0, aggregateFailureLimit: 1), $clock);
+        $uuids = new UuidFactory();
+        $subject = $uuids->generate();
+        $purpose = new OtpPurpose('authentication');
+        $channel = new OtpChannel('email');
+        $first = $manager->issue($uuids->generate(), $subject, $purpose, $channel, 'first');
+
+        $nextId = $uuids->generate();
+        try {
+            $manager->issue($nextId, $subject, $purpose, $channel, 'next');
+            self::fail('A new challenge cannot reserve an already allocated attempt.');
+        } catch (OtpIssueThrottledException $exception) {
+            self::assertSame('OTP attempt budget is fully allocated.', $exception->getMessage());
+        }
+
+        if ($revoke) {
+            $manager->revoke($first->challenge->uuid);
+        } else {
+            $clock->advance('+30 seconds');
+        }
+
+        $next = $manager->issue($nextId, $subject, $purpose, $channel, 'next');
+        self::assertSame(OtpVerificationStatus::Verified, $manager->verify($nextId, $purpose, 'next', $next->code)->status);
+        self::assertSame(OtpVerificationStatus::Invalid, $manager->verify(
+            $first->challenge->uuid, $purpose, 'first', $first->code,
+        )->status);
     }
 
     public function testResendCooldownCannotBeBypassedWithNewBinding(): void
@@ -148,6 +231,7 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
     {
         self::requireSqlite();
         $manager = self::manager(new OtpConfig(
+            maxAttempts: 1,
             resendCooldownSeconds: 0,
             maxIssuesPerWindow: 2,
             issueWindowSeconds: 3600,
@@ -252,9 +336,9 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
         )->status);
     }
 
-    private static function manager(OtpConfig $config): OtpChallengeManager
+    private static function manager(OtpConfig $config, ?FrozenClock $clock = null): OtpChallengeManager
     {
-        $clock = new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
+        $clock ??= new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
 
         return new OtpChallengeManager(
             new DatabaseOtpChallengeStore(

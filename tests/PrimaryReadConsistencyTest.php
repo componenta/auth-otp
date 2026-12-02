@@ -46,7 +46,8 @@ final class PrimaryReadConsistencyTest extends TestCase
         [$primary, $replica, $split] = $this->databases();
         $challenge = $this->challenge((new UuidFactory())->generate());
         $config = new OtpConfig(aggregateFailureLimit: 1);
-        $this->store($primary)->issue($challenge, str_repeat('a', 64), $config);
+        // The outstanding challenge reserves several attempts before the limit drops.
+        $this->store($primary)->issue($challenge, str_repeat('a', 64), new OtpConfig());
         foreach (['auth_otp_challenges', 'auth_otp_failure_budgets'] as $table) {
             foreach ($primary->select()->from($table)->run()->fetchAll() as $row) {
                 $replica->insert($table)->values($row)->run();
@@ -54,6 +55,17 @@ final class PrimaryReadConsistencyTest extends TestCase
         }
         self::assertSame(OtpVerificationStatus::RateLimited, $this->store($primary)->verify($challenge->uuid, $challenge->binding, str_repeat('b', 64), $config)->status);
         self::assertSame(OtpVerificationStatus::RateLimited, $this->store($split)->verify($challenge->uuid, $challenge->binding, str_repeat('a', 64), $config)->status);
+    }
+
+    public function testIssuanceReservesAttemptsAgainstTheAuthoritativeStore(): void
+    {
+        [$primary, , $split] = $this->databases();
+        $subject = (new UuidFactory())->generate();
+        $config = new OtpConfig(resendCooldownSeconds: 0, aggregateFailureLimit: 1);
+        $this->store($primary)->issue($this->challenge($subject), str_repeat('a', 64), $config);
+
+        $this->expectException(OtpIssueThrottledException::class);
+        $this->store($split)->issue($this->challenge($subject, 'other-binding'), str_repeat('b', 64), $config);
     }
 
     public function testBudgetsAndAttemptsRespectDatabasePrefix(): void
@@ -72,10 +84,10 @@ final class PrimaryReadConsistencyTest extends TestCase
         self::assertSame(OtpVerificationStatus::Verified, $store->verify($challenge->uuid, $challenge->binding, str_repeat('a', 64), $config)->status);
     }
 
-    private function challenge(UuidInterface $subject): OtpChallenge
+    private function challenge(UuidInterface $subject, string $binding = 'binding'): OtpChallenge
     {
         $now = new \DateTimeImmutable('2030-01-01T00:00:00+00:00');
-        return new OtpChallenge((new UuidFactory())->generate(), $subject, new OtpPurpose('authentication'), new OtpChannel('email'), 'binding', $now, $now->modify('+300 seconds'));
+        return new OtpChallenge((new UuidFactory())->generate(), $subject, new OtpPurpose('authentication'), new OtpChannel('email'), $binding, $now, $now->modify('+300 seconds'));
     }
 
     private function store(DatabaseInterface $database): DatabaseOtpChallengeStore

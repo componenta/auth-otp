@@ -35,6 +35,24 @@ The SQL lock ends with the transaction. Storage retains one budget row per used
 subject+purpose pair, containing counters and coordination state, not OTP codes;
 challenge cleanup does not prune these rows.
 
+Issuance reserves attempts for each challenge under the subject+purpose lock.
+The store subtracts recorded failures and other live challenges' unused
+attempts from the aggregate limit across all channels. A new challenge gets
+up to the configured per-challenge maximum. If no attempt is available,
+issuance throws `OtpIssueThrottledException` before a code can be delivered.
+Failures in one challenge spend only its own reserved attempts. Revocation,
+expiry, and replacement for the same binding release unused attempts.
+Failed attempts continue to count until the aggregate window resets or a
+valid claim resets it.
+
+The database schema is unchanged. Upgrade the issuance and verification
+workers together and use the same aggregate limit and window for a subject
+and purpose. The aggregate cap also applies to previously issued challenges,
+which may exceed the new reservation budget until they expire or are used.
+The public request path can still fill unreserved capacity and delay issuance
+for an account. Apply abuse controls to public requests before allocating
+that capacity.
+
 A correct code is accepted only if its claim completes before the challenge
 deadline, including transaction commit. A claim that finishes at or after expiry
 is rejected and stays consumed; database or clock exceptions propagate.

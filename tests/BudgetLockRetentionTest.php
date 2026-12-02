@@ -37,30 +37,37 @@ final class BudgetLockRetentionTest extends TestCase
         $this->database = SqliteDatabaseFixture::create();
         $this->clock = new FrozenClock('2030-01-01T00:00:00Z', 'UTC');
         $this->store = new DatabaseOtpChallengeStore($this->database, $this->clock);
-        $this->config = new OtpConfig(resendCooldownSeconds: 0, aggregateFailureLimit: 2);
+        $this->config = new OtpConfig(maxAttempts: 1, resendCooldownSeconds: 0, aggregateFailureLimit: 2);
         $this->subject = (new UuidFactory())->generate();
     }
 
-    public function testSuccessfulProofResetsFailuresForAnotherValidChallenge(): void
+    public function testSuccessfulProofRestoresCapacityForNewChallenges(): void
     {
         $first = $this->challenge('browser-a');
         $second = $this->challenge('browser-b');
+        $third = $this->challenge('browser-c');
+        $config = new OtpConfig(maxAttempts: 2, resendCooldownSeconds: 0, aggregateFailureLimit: 4);
         $correct = str_repeat('a', 64);
         $incorrect = str_repeat('b', 64);
-        $this->store->issue($first, $correct, $this->config);
-        $this->store->issue($second, $correct, $this->config);
+        $this->store->issue($first, $correct, $config);
+        $this->store->issue($second, $correct, $config);
 
         self::assertSame(OtpVerificationStatus::Invalid, $this->store->verify(
-            $first->uuid, $first->binding, $incorrect, $this->config,
+            $first->uuid, $first->binding, $incorrect, $config,
         )->status);
         self::assertSame(OtpVerificationStatus::Verified, $this->store->verify(
-            $first->uuid, $first->binding, $correct, $this->config,
+            $first->uuid, $first->binding, $correct, $config,
         )->status);
+        $this->store->issue($third, $correct, $config);
+
         self::assertSame(OtpVerificationStatus::Invalid, $this->store->verify(
-            $second->uuid, $second->binding, $incorrect, $this->config,
-        )->status, 'A successful proof resets the subject failure budget.');
+            $third->uuid, $third->binding, $incorrect, $config,
+        )->status);
         self::assertSame(OtpVerificationStatus::Verified, $this->store->verify(
-            $second->uuid, $second->binding, $correct, $this->config,
+            $third->uuid, $third->binding, $correct, $config,
+        )->status, 'A successful proof restores capacity for a full new reservation.');
+        self::assertSame(OtpVerificationStatus::Verified, $this->store->verify(
+            $second->uuid, $second->binding, $correct, $config,
         )->status);
     }
 

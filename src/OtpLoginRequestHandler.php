@@ -6,7 +6,9 @@ namespace Componenta\Auth\Otp;
 
 use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
+use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
+use Componenta\Auth\Session\Http\PreAuthenticationLimitResponse;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
 use Componenta\Identity\UuidFactoryInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -53,9 +55,11 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
             'challenge_id' => $challengeId->toString(),
             'message' => 'If the account exists, a code has been sent.',
         ]);
-        $grant = $this->preAuthentication->create(
-            $this->preAuthenticationTtlSeconds,
-        );
+        try {
+            $grant = $this->preAuthentication->create($this->preAuthenticationTtlSeconds);
+        } catch (PreAuthenticationLimitExceeded $limit) {
+            return PreAuthenticationLimitResponse::create($this->responses, $limit);
+        }
         try {
             $response = $this->publisher->publish($response, $grant);
             $work = new OtpRequest(

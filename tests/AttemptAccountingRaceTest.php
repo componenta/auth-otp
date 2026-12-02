@@ -49,7 +49,7 @@ final class AttemptAccountingRaceTest extends TestCase
         $subject = $uuids->generate();
         $purpose = new OtpPurpose('authentication');
         $channel = new OtpChannel('email');
-        $config = new OtpConfig(resendCooldownSeconds: 0, aggregateFailureLimit: 1);
+        $config = new OtpConfig(maxAttempts: 1, resendCooldownSeconds: 0, aggregateFailureLimit: 2);
         $challenge = new OtpChallenge(
             $uuids->generate(), $subject, $purpose, $channel, 'browser',
             $clock->now(), $clock->now()->modify('+300 seconds'),
@@ -70,7 +70,7 @@ final class AttemptAccountingRaceTest extends TestCase
         $result = $store->verify($challenge->uuid, $challenge->binding, $incorrect, $config);
         $live = $boundary === 'live';
         self::assertSame(!$live, $driver->triggered);
-        self::assertSame($live ? OtpVerificationStatus::RateLimited : OtpVerificationStatus::Invalid, $result->status);
+        self::assertSame(OtpVerificationStatus::Invalid, $result->status);
         $row = $database->select()->from('auth_otp_challenges')
             ->where('uuid', $challenge->uuid->toString())->run()->fetch();
         self::assertIsArray($row);
@@ -81,7 +81,7 @@ final class AttemptAccountingRaceTest extends TestCase
         self::assertIsArray($budget);
         self::assertSame($live ? 1 : 0, (int) $budget['failures']);
         self::assertSame(
-            $live ? OtpVerificationStatus::RateLimited : OtpVerificationStatus::Verified,
+            OtpVerificationStatus::Verified,
             $store->verify($other->uuid, $other->binding, $correct, $config)->status,
         );
     }

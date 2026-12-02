@@ -53,7 +53,7 @@ final class VerificationExpiryTest extends TestCase
         $subject = $uuids->generate();
         $purpose = new OtpPurpose('authentication');
         $channel = new OtpChannel('email');
-        $config = new OtpConfig(resendCooldownSeconds: 0, aggregateFailureLimit: 2);
+        $config = new OtpConfig(maxAttempts: 2, resendCooldownSeconds: 0, aggregateFailureLimit: 3);
         $challenge = new OtpChallenge($uuids->generate(), $subject, $purpose, $channel, 'browser', $clock->now(), $clock->now()->modify('+30 seconds'));
         $other = new OtpChallenge($uuids->generate(), $subject, $purpose, $channel, 'other-browser', $clock->now(), $clock->now()->modify('+300 seconds'));
         $correct = str_repeat('a', 64);
@@ -91,8 +91,8 @@ final class VerificationExpiryTest extends TestCase
         $clock->freeze('2030-01-01T00:00:01Z');
         self::assertSame(OtpVerificationStatus::Invalid, $store->verify($challenge->uuid, $challenge->binding, $correct, $config)->status);
         self::assertSame(
-            $accepted ? OtpVerificationStatus::Invalid : OtpVerificationStatus::RateLimited,
-            $store->verify($other->uuid, $other->binding, $wrong, $config)->status,
+            OtpVerificationStatus::Verified,
+            $store->verify($other->uuid, $other->binding, $correct, $config)->status,
         );
     }
 
