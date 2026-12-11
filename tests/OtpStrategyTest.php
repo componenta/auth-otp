@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Componenta\Auth\Otp\Tests;
 
 use Componenta\Auth\Context;
-use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Otp\DatabaseOtpChallengeStore;
 use Componenta\Auth\Otp\OtpChallengeManager;
 use Componenta\Auth\Otp\OtpChannel;
@@ -18,6 +17,7 @@ use Componenta\Auth\Otp\OtpStrategy;
 use Componenta\Auth\Otp\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Clock\FrozenClock;
 use Componenta\Identity\IdentityInterface;
+use Componenta\Identity\IdentityProviderInterface;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use PHPUnit\Framework\TestCase;

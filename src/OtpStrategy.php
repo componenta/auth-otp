@@ -8,8 +8,8 @@ use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Auth\AuthenticationResult;
 use Componenta\Auth\AuthenticationStrategyInterface;
 use Componenta\Auth\ContextInterface;
-use Componenta\Auth\IdentityProviderInterface;
 use Componenta\Auth\Otp\Denied\InvalidCode;
+use Componenta\Identity\IdentityProviderInterface;
 
 final readonly class OtpStrategy implements AuthenticationStrategyInterface
 {
