@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
+use Componenta\Clock\UtcDateTimeCodec;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Cycle\Database\DatabaseInterface;
@@ -17,7 +18,6 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
 {
     private const string CHALLENGE_TABLE = 'auth_otp_challenges';
     private const string BUDGET_TABLE = 'auth_otp_failure_budgets';
-    private const string DATE_FORMAT = 'Y-m-d H:i:s.u';
     private const int MAX_CLEANUP = 10_000;
 
     public function __construct(
@@ -85,7 +85,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ->where('subject_uuid', $challenge->subjectId->toString())
                 ->where('purpose', $challenge->purpose->value)
                 ->where('channel', $challenge->channel->value)
-                ->where('created_at', '>', $this->format($cutoff))
+                ->where('created_at', '>', UtcDateTimeCodec::format($cutoff))
                 ->count();
 
             if ($recentIssues >= $config->maxIssuesPerWindow) {
@@ -100,7 +100,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ->where('binding', $challenge->binding)
                 ->where('consumed_at', null)
                 ->values([
-                    'consumed_at' => $this->format($challenge->createdAt),
+                    'consumed_at' => UtcDateTimeCodec::format($challenge->createdAt),
                 ])
                 ->run();
 
@@ -128,8 +128,8 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 'verifier' => $verifier,
                 'attempts' => 0,
                 'max_attempts' => $maxAttempts,
-                'created_at' => $this->format($challenge->createdAt),
-                'expires_at' => $this->format($challenge->expiresAt),
+                'created_at' => UtcDateTimeCodec::format($challenge->createdAt),
+                'expires_at' => UtcDateTimeCodec::format($challenge->expiresAt),
                 'consumed_at' => null,
             ])->run();
 
@@ -156,7 +156,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ->where('purpose', $challenge->purpose->value)
                 ->where('verifier', $verifier)
                 ->where('consumed_at', null)
-                ->values(['consumed_at' => $this->format($completedAt)])
+                ->values(['consumed_at' => UtcDateTimeCodec::format($completedAt)])
                 ->run();
             throw $exception;
         }
@@ -255,8 +255,8 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                     ->where('verifier', $verifier)
                     ->where('consumed_at', null)
                     ->where('attempts', '<', new Fragment('max_attempts'))
-                    ->where('expires_at', '>', $this->format($now))
-                    ->values(['consumed_at' => $this->format($now)])
+                    ->where('expires_at', '>', UtcDateTimeCodec::format($now))
+                    ->values(['consumed_at' => UtcDateTimeCodec::format($now)])
                     ->run();
 
                 if ($affected !== 1) {
@@ -278,7 +278,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                     ->where('purpose', $purpose->value)
                     ->values([
                         'failures' => 0,
-                        'window_started_at' => $this->format($claimedAt),
+                        'window_started_at' => UtcDateTimeCodec::format($claimedAt),
                     ])
                     ->run();
 
@@ -293,7 +293,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ->where('verifier', self::stringValue($row, 'verifier'))
                 ->where('consumed_at', null)
                 ->where('attempts', '<', new Fragment('max_attempts'))
-                ->where('expires_at', '>', $this->format($now))
+                ->where('expires_at', '>', UtcDateTimeCodec::format($now))
                 ->values(['attempts' => new Fragment('attempts + 1')])
                 ->run();
 
@@ -325,7 +325,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         $this->database->update(self::CHALLENGE_TABLE)
             ->where('uuid', $challengeId->toString())
             ->where('consumed_at', null)
-            ->values(['consumed_at' => $this->format($this->now())])
+            ->values(['consumed_at' => UtcDateTimeCodec::format($this->now())])
             ->run();
     }
 
@@ -339,9 +339,9 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         }
 
         $instant = $this->now();
-        $now = $this->format($instant);
+        $now = UtcDateTimeCodec::format($instant);
         // Expiry ends authentication validity, not the rolling issuance budget.
-        $retentionCutoff = $this->format($instant->modify(
+        $retentionCutoff = UtcDateTimeCodec::format($instant->modify(
             sprintf('-%d seconds', OtpConfig::MAX_ISSUE_WINDOW_SECONDS),
         ));
         $rows = $this->database->select('uuid')->withDriver(
@@ -388,7 +388,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             'subject_uuid' => $subject,
             'purpose' => $purpose->value,
             'failures' => 0,
-            'window_started_at' => $this->format($this->now()),
+            'window_started_at' => UtcDateTimeCodec::format($this->now()),
             'lock_version' => 0,
         ])->onConflict(
             OnConflict::target('subject_uuid', 'purpose')->doNothing(),
@@ -418,10 +418,10 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         $this->database->update(self::BUDGET_TABLE)
             ->where('subject_uuid', $subjectId->toString())
             ->where('purpose', $purpose->value)
-            ->where('window_started_at', '<=', $this->format($cutoff))
+            ->where('window_started_at', '<=', UtcDateTimeCodec::format($cutoff))
             ->values([
                 'failures' => 0,
-                'window_started_at' => $this->format($now),
+                'window_started_at' => UtcDateTimeCodec::format($now),
             ])
             ->run();
     }
@@ -449,7 +449,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             ->where('subject_uuid', $challenge->subjectId->toString())
             ->where('purpose', $challenge->purpose->value)
             ->where('consumed_at', null)
-            ->where('expires_at', '>', $this->format($now))
+            ->where('expires_at', '>', UtcDateTimeCodec::format($now))
             ->where('attempts', '<', new Fragment('max_attempts'))
             // Each selected row reserves at least one attempt.
             ->limit($available)
@@ -512,31 +512,10 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         return $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
     }
 
-    private function format(DateTimeImmutable $date): string
-    {
-        return $date->setTimezone(new DateTimeZone('UTC'))
-            ->format(self::DATE_FORMAT);
-    }
-
     private function date(string $value): DateTimeImmutable
     {
-        $timezone = new DateTimeZone('UTC');
-
-        foreach (['!Y-m-d H:i:s.u', '!Y-m-d H:i:s'] as $format) {
-            $date = DateTimeImmutable::createFromFormat(
-                $format,
-                $value,
-                $timezone,
-            );
-
-            if ($date instanceof DateTimeImmutable && DateTimeImmutable::getLastErrors() === false) {
-                return $date;
-            }
-        }
-
-        throw new \UnexpectedValueException(
-            'Persisted OTP timestamp is invalid.',
-        );
+        return UtcDateTimeCodec::parse($value)
+            ?? throw new \UnexpectedValueException('Persisted OTP timestamp is invalid.');
     }
 
     private static function assertVerifier(string $verifier): void
