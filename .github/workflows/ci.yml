@@ -28,6 +28,7 @@ jobs:
           repository: componenta/auth
           ref: c17f847767cd4e63db8c52d50c5ce7983dfe750f
           path: .ci/auth-source-runner
+          fetch-depth: 2 # Include the pinned Auth source before the runner commit.
           persist-credentials: false
       - name: Verify the exact coordinated Auth sources
         if: github.ref == 'refs/heads/refactor/shared-identity-by-identifier'
