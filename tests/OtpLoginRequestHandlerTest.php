@@ -7,6 +7,7 @@ namespace Componenta\Auth\Otp\Tests;
 use Componenta\Auth\Otp\OtpLoginRequestHandler;
 use Componenta\Auth\Otp\OtpRequest;
 use Componenta\Auth\Otp\OtpRequestQueueInterface;
+use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationCookieTransport;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\PreAuthenticationCredential;
@@ -221,24 +222,64 @@ final class OtpLoginRequestHandlerTest extends TestCase
         self::assertStringContainsString('__Host-auth_pre=', $response->getHeaderLine('Set-Cookie'));
     }
 
-    public function testQueueFailureConsumesCreatedPreAuthGrant(): void
+    /** @return iterable<string, array{bool}> */
+    public static function rollbackOutcomes(): iterable
+    {
+        yield 'successful rollback' => [false];
+        yield 'failed rollback' => [true];
+    }
+
+    #[DataProvider('rollbackOutcomes')]
+    public function testQueueFailureAttemptsRollbackAndPropagatesTheResultingFailure(bool $rollbackFails): void
     {
         $grant = self::grant();
+        $queueFailure = new \RuntimeException('queue failed');
+        $rollbackFailure = new \RuntimeException('rollback failed');
         $manager = $this->createMock(PreAuthenticationManagerInterface::class);
         $manager->expects(self::once())->method('create')->willReturn($grant);
-        $manager->expects(self::once())->method('consume')
-            ->with($grant->credential, $grant->requestToken)
-            ->willReturn($grant->transaction);
-        $failure = new \RuntimeException('queue failed');
+        $consume = $manager->expects(self::once())->method('consume')
+            ->with($grant->credential, $grant->requestToken);
+        if ($rollbackFails) {
+            $consume->willThrowException($rollbackFailure);
+        } else {
+            $consume->willReturn($grant->transaction);
+        }
         $queue = $this->createMock(OtpRequestQueueInterface::class);
-        $queue->expects(self::once())->method('enqueue')->willThrowException($failure);
+        $queue->expects(self::once())->method('enqueue')->willThrowException($queueFailure);
 
         try {
             $this->handler($manager, $queue, new Psr17Factory())->handle(self::request());
-            self::fail('The queue failure must be propagated.');
+            self::fail('The failure must be propagated.');
         } catch (\RuntimeException $exception) {
-            self::assertSame($failure, $exception);
+            self::assertSame($rollbackFails ? $rollbackFailure : $queueFailure, $exception);
         }
+    }
+
+    /** @return iterable<string, array{bool, int}> */
+    public static function grantLimits(): iterable
+    {
+        yield 'issuance rate limit' => [false, 429];
+        yield 'storage capacity' => [true, 503];
+    }
+
+    #[DataProvider('grantLimits')]
+    public function testGrantLimitReturnsRetryDelayWithoutEnqueueingOrPublishing(bool $atCapacity, int $status): void
+    {
+        $manager = $this->createMock(PreAuthenticationManagerInterface::class);
+        $manager->expects(self::once())->method('create')
+            ->willThrowException(new PreAuthenticationLimitExceeded(19, $atCapacity));
+        $manager->expects(self::never())->method('consume');
+        $queue = $this->createMock(OtpRequestQueueInterface::class);
+        $queue->expects(self::never())->method('enqueue');
+
+        $response = $this->handler($manager, $queue, new Psr17Factory())->handle(self::request());
+
+        self::assertSame($status, $response->getStatusCode());
+        self::assertSame('19', $response->getHeaderLine('Retry-After'));
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertSame('', (string) $response->getBody());
+        self::assertFalse($response->hasHeader('Set-Cookie'));
+        self::assertFalse($response->hasHeader('X-Pre-Auth-Token'));
     }
 
     private function handler(
