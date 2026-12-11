@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
+use Componenta\Identity\IdentityByIdentifierProviderInterface;
+
 final readonly class OtpRequestProcessor
 {
     public function __construct(
-        private OtpIdentityProviderInterface $identities,
+        private IdentityByIdentifierProviderInterface $identities,
         private OtpChallengeManager $challenges,
         private OtpDeliveryInterface $delivery,
     ) {}

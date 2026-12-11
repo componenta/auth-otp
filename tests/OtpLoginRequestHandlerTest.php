@@ -29,6 +29,34 @@ use Psr\Http\Message\StreamInterface;
 
 final class OtpLoginRequestHandlerTest extends TestCase
 {
+    public function testOversizedIdentityIsRejectedBeforeGrantCreation(): void
+    {
+        $manager = $this->createMock(PreAuthenticationManagerInterface::class);
+        $manager->expects(self::never())->method('create');
+        $queue = $this->createMock(OtpRequestQueueInterface::class);
+        $queue->expects(self::never())->method('enqueue');
+        $uuids = $this->createMock(UuidFactoryInterface::class);
+        $uuids->expects(self::never())->method('generate');
+        $handler = new OtpLoginRequestHandler(
+            $manager,
+            new PreAuthenticationGrantPublisher(new PreAuthenticationCookieTransport()),
+            $queue,
+            $uuids,
+            new Psr17Factory(),
+        );
+        $request = self::request()->withParsedBody([
+            'identity' => str_repeat("\xC3\xA9", 160) . 'a',
+        ]);
+
+        $response = $handler->handle($request);
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(
+            ['error' => 'invalid_identity'],
+            json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     /** @return iterable<string, array{string}> */
     public static function responseStreams(): iterable
     {

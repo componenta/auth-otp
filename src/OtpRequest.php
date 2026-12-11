@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
+use Componenta\Identity\Identifier;
 use Componenta\Identity\UuidInterface;
 
 final readonly class OtpRequest
@@ -15,12 +16,7 @@ final readonly class OtpRequest
         public OtpChannel $channel,
         public string $binding,
     ) {
-        if (
-            $identity === ''
-            || strlen($identity) > 320
-            || trim($identity) !== $identity
-            || preg_match('/[\x00-\x1F\x7F]/', $identity) === 1
-        ) {
+        if (!Identifier::isValid($identity)) {
             throw new \InvalidArgumentException(
                 'OTP request identity is invalid.',
             );

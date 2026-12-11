@@ -12,7 +12,6 @@ use Componenta\Auth\Otp\OtpCodeGenerator;
 use Componenta\Auth\Otp\OtpCodeMac;
 use Componenta\Auth\Otp\OtpConfig;
 use Componenta\Auth\Otp\OtpDeliveryInterface;
-use Componenta\Auth\Otp\OtpIdentityProviderInterface;
 use Componenta\Auth\Otp\OtpIssueThrottledException;
 use Componenta\Auth\Otp\OtpPurpose;
 use Componenta\Auth\Otp\OtpRequest;
@@ -20,6 +19,7 @@ use Componenta\Auth\Otp\OtpRequestProcessor;
 use Componenta\Auth\Otp\OtpVerificationStatus;
 use Componenta\Auth\Otp\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Clock\FrozenClock;
+use Componenta\Identity\IdentityByIdentifierProviderInterface;
 use Componenta\Identity\IdentityInterface;
 use Componenta\Identity\UuidFactory;
 use Componenta\Identity\UuidInterface;
@@ -94,12 +94,12 @@ final class OtpRequestProcessorTest extends TestCase
         );
     }
 
-    private function identities(UuidInterface $subject): OtpIdentityProviderInterface
+    private function identities(UuidInterface $subject): IdentityByIdentifierProviderInterface
     {
         $identity = new readonly class($subject) implements IdentityInterface {
             public function __construct(public UuidInterface $uuid) {}
         };
-        $provider = $this->createStub(OtpIdentityProviderInterface::class);
+        $provider = $this->createStub(IdentityByIdentifierProviderInterface::class);
         $provider->method('findByIdentity')->willReturn($identity);
 
         return $provider;

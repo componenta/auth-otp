@@ -10,6 +10,7 @@ use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\Http\PreAuthenticationLimitResponse;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
+use Componenta\Identity\Identifier;
 use Componenta\Identity\UuidFactoryInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -40,13 +41,7 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
             ? ($body[$this->identityField] ?? null)
             : null;
 
-        if (
-            !is_string($identity)
-            || $identity === ''
-            || strlen($identity) > 320
-            || trim($identity) !== $identity
-            || preg_match('/[\x00-\x1F\x7F]/', $identity) === 1
-        ) {
+        if (!is_string($identity) || !Identifier::isValid($identity)) {
             return $this->json(400, ['error' => 'invalid_identity']);
         }
 

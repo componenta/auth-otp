@@ -1,6 +1,6 @@
 # Componenta Auth OTP
 
-Generic one-time-code challenges for Componenta Auth 4.
+Generic one-time-code challenges for Componenta Auth 5.
 
 OTP is a proof mechanism, not an email-login package. Purpose and channel are
 bounded extensible identifiers. Browser login binds the challenge to a
@@ -57,9 +57,13 @@ A correct code is accepted only if its claim completes before the challenge
 deadline, including transaction commit. A claim that finishes at or after expiry
 is rejected and stays consumed; database or clock exceptions propagate.
 
+`OtpRequestProcessor` uses
+`Componenta\Identity\IdentityByIdentifierProviderInterface` for the
+application's identifier lookup.
+
 ## Requirements
 
-PHP 8.4 or newer and the coordinated Componenta Auth 4 dependencies:
+PHP 8.4 or newer and the coordinated Componenta Auth 5 dependencies.
 `componenta/auth ^4.0.0`, `componenta/auth-session ^2.0.0` and
 `componenta/auth-session-http ^4.0`. The browser transport uses
 `componenta/http-csrf-middleware ^4.0.0`. Unsafe CSRF-protected requests require
