@@ -6,12 +6,12 @@ namespace Componenta\Auth\Otp;
 
 use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
-use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
-use Componenta\Auth\Session\Http\PreAuthenticationLimitResponse;
+use Componenta\Auth\Session\Http\PreAuthenticationRequestDispatcher;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
 use Componenta\Identity\Identifier;
 use Componenta\Identity\UuidFactoryInterface;
+use Componenta\Identity\UuidInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -19,9 +19,11 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
 {
+    private PreAuthenticationRequestDispatcher $dispatcher;
+
     public function __construct(
-        private PreAuthenticationManagerInterface $preAuthentication,
-        private PreAuthenticationGrantPublisher $publisher,
+        PreAuthenticationManagerInterface $preAuthentication,
+        PreAuthenticationGrantPublisher $publisher,
         private OtpRequestQueueInterface $queue,
         private UuidFactoryInterface $uuids,
         private ResponseFactoryInterface $responses,
@@ -29,7 +31,9 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
         private OtpChannel $channel = new OtpChannel('email'),
         private string $identityField = 'identity',
         private int $preAuthenticationTtlSeconds = 600,
-    ) {}
+    ) {
+        $this->dispatcher = new PreAuthenticationRequestDispatcher($preAuthentication, $publisher, $responses);
+    }
 
     #[\Override]
     public function handle(
@@ -50,30 +54,20 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
             'challenge_id' => $challengeId->toString(),
             'message' => 'If the account exists, a code has been sent.',
         ]);
-        try {
-            $grant = $this->preAuthentication->create($this->preAuthenticationTtlSeconds);
-        } catch (PreAuthenticationLimitExceeded $limit) {
-            return PreAuthenticationLimitResponse::create($this->responses, $limit);
-        }
-        try {
-            $response = $this->publisher->publish($response, $grant);
-            $work = new OtpRequest(
-                challengeId: $challengeId,
-                identity: $identity,
-                purpose: $this->purpose,
-                channel: $this->channel,
-                binding: $grant->transaction->uuid->toString(),
-            );
-            $this->queue->enqueue($work);
-        } catch (\Throwable $exception) {
-            $this->preAuthentication->consume(
-                $grant->credential,
-                $grant->requestToken,
-            );
-            throw $exception;
-        }
 
-        return $response;
+        return $this->dispatcher->dispatch(
+            $response,
+            $this->preAuthenticationTtlSeconds,
+            function (UuidInterface $transactionId) use ($challengeId, $identity): void {
+                $this->queue->enqueue(new OtpRequest(
+                    challengeId: $challengeId,
+                    identity: $identity,
+                    purpose: $this->purpose,
+                    channel: $this->channel,
+                    binding: $transactionId->toString(),
+                ));
+            },
+        );
     }
 
     /** @param array<string, mixed> $payload */
