@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, 'refactor/shared-identity-by-identifier']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -21,9 +21,35 @@ jobs:
           coverage: none
           extensions: pdo_sqlite
           tools: composer:v2
-      - run: composer validate --strict
-      - run: composer update --no-interaction --no-progress --prefer-dist
-      - if: matrix.php == '8.4'
+      - name: Check out the coordinated Auth CI runner
+        if: github.ref == 'refs/heads/refactor/shared-identity-by-identifier'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: componenta/auth
+          ref: c17f847767cd4e63db8c52d50c5ce7983dfe750f
+          path: .ci/auth-source-runner
+          persist-credentials: false
+      - name: Verify the exact coordinated Auth sources
+        if: github.ref == 'refs/heads/refactor/shared-identity-by-identifier'
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner=.ci/auth-source-runner/tests/compatibility
+          package="${GITHUB_REPOSITORY#*/}"
+          jq --arg package "$package" --arg commit "$GITHUB_SHA" \
+            '.identity.reference = "875f04fae456c2fdb9b2c6ac12354dc374d32913"
+              | .["auth-token"] = {"reference":"e05da153a460bb890386d75d37b2fc89b61ed4eb","preview":"3.0.x-dev"}
+              | .[$package].reference = $commit' \
+            "$runner/auth-source-packages.json" > "$RUNNER_TEMP/auth-source-packages.json"
+          mv "$RUNNER_TEMP/auth-source-packages.json" "$runner/auth-source-packages.json"
+          php "$runner/auth-source-graph.php" "$package"
+      - if: github.ref != 'refs/heads/refactor/shared-identity-by-identifier'
+        run: composer validate --strict
+      - if: github.ref != 'refs/heads/refactor/shared-identity-by-identifier'
+        run: composer update --no-interaction --no-progress --prefer-dist
+      - if: github.ref != 'refs/heads/refactor/shared-identity-by-identifier' && matrix.php == '8.4'
         run: composer audit --no-interaction
-      - run: composer phpstan
-      - run: composer test
+      - if: github.ref != 'refs/heads/refactor/shared-identity-by-identifier'
+        run: composer phpstan
+      - if: github.ref != 'refs/heads/refactor/shared-identity-by-identifier'
+        run: composer test
