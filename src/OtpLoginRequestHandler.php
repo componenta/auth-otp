@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
-use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\Http\PreAuthenticationRequestDispatcher;
@@ -46,11 +45,11 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
             : null;
 
         if (!is_string($identity) || !Identifier::isValid($identity)) {
-            return $this->json(400, ['error' => 'invalid_identity']);
+            return JsonResponseBody::create($this->responses, 400, ['error' => 'invalid_identity']);
         }
 
         $challengeId = $this->uuids->generate();
-        $response = $this->json(200, [
+        $response = JsonResponseBody::create($this->responses, 200, [
             'challenge_id' => $challengeId->toString(),
             'message' => 'If the account exists, a code has been sent.',
         ]);
@@ -68,14 +67,5 @@ final readonly class OtpLoginRequestHandler implements RequestHandlerInterface
                 ));
             },
         );
-    }
-
-    /** @param array<string, mixed> $payload */
-    private function json(int $status, array $payload): ResponseInterface
-    {
-        $response = $this->responses->createResponse($status);
-        JsonResponseBody::write($response, $payload);
-
-        return CredentialResponseHeaders::applyJson($response);
     }
 }

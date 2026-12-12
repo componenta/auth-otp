@@ -6,7 +6,7 @@
     "require": {
         "php": "^8.4",
         "componenta/auth": "^5.0",
-        "componenta/auth-http": "^2.0.0",
+        "componenta/auth-http": "^2.2",
         "componenta/auth-session": "^2.0.0",
         "componenta/auth-session-http": "^4.0",
         "componenta/clock": "^2.1",

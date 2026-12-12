@@ -52,6 +52,9 @@ final class OtpLoginRequestHandlerTest extends TestCase
         $response = $handler->handle($request);
 
         self::assertSame(400, $response->getStatusCode());
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('no-cache', $response->getHeaderLine('Pragma'));
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
         self::assertSame(
             ['error' => 'invalid_identity'],
             json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR),
@@ -131,7 +134,12 @@ final class OtpLoginRequestHandlerTest extends TestCase
         self::assertInstanceOf(ResponseInterface::class, $response);
         self::assertSame(200, $response->getStatusCode());
         self::assertJson((string) $response->getBody());
-        self::assertArrayHasKey('challenge_id', json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('no-cache', $response->getHeaderLine('Pragma'));
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+        $payload = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('challenge_id', $payload);
+        self::assertSame('If the account exists, a code has been sent.', $payload['message']);
         self::assertSame(1, $created);
         self::assertSame(1, $queued);
     }
