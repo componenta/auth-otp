@@ -7,6 +7,7 @@ namespace Componenta\Auth\Otp;
 use Componenta\Clock\UtcDateTimeCodec;
 use Componenta\Database\BatchDelete;
 use Componenta\Database\Row;
+use Componenta\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Cycle\Database\DatabaseInterface;
@@ -51,10 +52,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 throw new \RuntimeException('OTP challenge expired before issuance completed.');
             }
 
-            $latest = $this->database->select('created_at')->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+            $latest = WriterSelect::create($this->database, 'created_at')
                 ->from(self::CHALLENGE_TABLE)
                 ->where('subject_uuid', $challenge->subjectId->toString())
                 ->where('purpose', $challenge->purpose->value)
@@ -80,10 +78,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             $cutoff = $challenge->createdAt->modify(
                 sprintf('-%d seconds', $config->issueWindowSeconds),
             );
-            $recentIssues = $this->database->select()->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+            $recentIssues = WriterSelect::create($this->database)
                 ->from(self::CHALLENGE_TABLE)
                 ->where('subject_uuid', $challenge->subjectId->toString())
                 ->where('purpose', $challenge->purpose->value)
@@ -181,10 +176,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             $verifier,
             $config,
         ): array {
-            $row = $this->database->select()->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+            $row = WriterSelect::create($this->database)
                 ->from(self::CHALLENGE_TABLE)
                 ->where('uuid', $challengeId->toString())
                 ->run()
@@ -205,10 +197,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             // The first lookup only discovers the mutex key. Re-read under
             // that lock, using a current (locking) read on MVCC databases.
             // SQLite's compiler omits FOR UPDATE; its write lock is held.
-            $row = $this->database->select()->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+            $row = WriterSelect::create($this->database)
                 ->from(self::CHALLENGE_TABLE)
                 ->where('uuid', $challengeId->toString())
                 ->where('subject_uuid', $subjectId->toString())
@@ -426,10 +415,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
             return 0;
         }
 
-        $rows = $this->database->select(['attempts', 'max_attempts'])->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+        $rows = WriterSelect::create($this->database, ['attempts', 'max_attempts'])
             ->from(self::CHALLENGE_TABLE)
             ->where('subject_uuid', $challenge->subjectId->toString())
             ->where('purpose', $challenge->purpose->value)
@@ -461,10 +447,7 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         UuidInterface $subjectId,
         OtpPurpose $purpose,
     ): int {
-        $row = $this->database->select('failures')->withDriver(
-                $this->database->getDriver(DatabaseInterface::WRITE),
-                $this->database->getPrefix(),
-            )
+        $row = WriterSelect::create($this->database, 'failures')
             ->from(self::BUDGET_TABLE)
             ->where('subject_uuid', $subjectId->toString())
             ->where('purpose', $purpose->value)

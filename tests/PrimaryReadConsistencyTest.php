@@ -71,17 +71,43 @@ final class PrimaryReadConsistencyTest extends TestCase
     public function testBudgetsAndAttemptsRespectDatabasePrefix(): void
     {
         [$database] = $this->databases();
-        $schema = file_get_contents(dirname(__DIR__) . '/resources/schema/sqlite.sql');
-        self::assertIsString($schema);
-        foreach (array_filter(array_map('trim', explode(';', str_replace('auth_', 'tenant_auth_', $schema)))) as $sql) {
-            $database->execute($sql);
-        }
+        self::createPrefixedSchema($database);
         $store = $this->store($database->withPrefix('tenant_'));
         $challenge = $this->challenge((new UuidFactory())->generate());
         $config = new OtpConfig();
         $store->issue($challenge, str_repeat('a', 64), $config);
         self::assertSame(OtpVerificationStatus::Invalid, $store->verify($challenge->uuid, $challenge->binding, str_repeat('b', 64), $config)->status);
         self::assertSame(OtpVerificationStatus::Verified, $store->verify($challenge->uuid, $challenge->binding, str_repeat('a', 64), $config)->status);
+    }
+
+    public function testOutstandingAttemptsAreCountedOnThePrefixedWriterInsideTheCallersTransaction(): void
+    {
+        [$primary, , $split] = $this->databases();
+        self::createPrefixedSchema($primary);
+        $database = $split->withPrefix('tenant_');
+        $store = $this->store($database);
+        $subject = (new UuidFactory())->generate();
+        $config = new OtpConfig(resendCooldownSeconds: 0, aggregateFailureLimit: 1);
+
+        $database->begin();
+        try {
+            $store->issue($this->challenge($subject), str_repeat('a', 64), $config);
+
+            $this->expectException(OtpIssueThrottledException::class);
+            $this->expectExceptionMessage('OTP attempt budget is fully allocated.');
+            $store->issue($this->challenge($subject, 'other-binding'), str_repeat('b', 64), $config);
+        } finally {
+            $database->rollback();
+        }
+    }
+
+    private static function createPrefixedSchema(DatabaseInterface $database): void
+    {
+        $schema = file_get_contents(dirname(__DIR__) . '/resources/schema/sqlite.sql');
+        self::assertIsString($schema);
+        foreach (array_filter(array_map('trim', explode(';', str_replace('auth_', 'tenant_auth_', $schema)))) as $sql) {
+            $database->execute($sql);
+        }
     }
 
     private function challenge(UuidInterface $subject, string $binding = 'binding'): OtpChallenge
