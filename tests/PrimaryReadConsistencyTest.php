@@ -78,6 +78,12 @@ final class PrimaryReadConsistencyTest extends TestCase
         $store->issue($challenge, str_repeat('a', 64), $config);
         self::assertSame(OtpVerificationStatus::Invalid, $store->verify($challenge->uuid, $challenge->binding, str_repeat('b', 64), $config)->status);
         self::assertSame(OtpVerificationStatus::Verified, $store->verify($challenge->uuid, $challenge->binding, str_repeat('a', 64), $config)->status);
+        $budget = $database->select()->from('tenant_auth_otp_failure_budgets')
+            ->where('subject_uuid', $challenge->subjectId->toString())
+            ->where('purpose', $challenge->purpose->value)
+            ->run()->fetch();
+        self::assertSame(3, (int) $budget['lock_version']);
+        self::assertSame(0, (int) $budget['failures']);
     }
 
     public function testOutstandingAttemptsAreCountedOnThePrefixedWriterInsideTheCallersTransaction(): void

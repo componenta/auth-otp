@@ -7,12 +7,12 @@ namespace Componenta\Auth\Otp;
 use Componenta\Clock\UtcDateTimeCodec;
 use Componenta\Database\BatchDelete;
 use Componenta\Database\Row;
+use Componenta\Database\RowLock;
 use Componenta\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Cycle\Database\DatabaseInterface;
 use Cycle\Database\Injection\Fragment;
-use Cycle\Database\Query\OnConflict;
 use Cycle\Database\Query\SelectQuery;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -356,27 +356,19 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
         UuidInterface $subjectId,
         OtpPurpose $purpose,
     ): void {
-        $subject = $subjectId->toString();
-
-        $this->database->insert(self::BUDGET_TABLE)->values([
-            'subject_uuid' => $subject,
-            'purpose' => $purpose->value,
-            'failures' => 0,
-            'window_started_at' => UtcDateTimeCodec::format($this->now()),
-            'lock_version' => 0,
-        ])->onConflict(
-            OnConflict::target('subject_uuid', 'purpose')->doNothing(),
-        )->run();
-
-        $affected = $this->database->update(self::BUDGET_TABLE)
-            ->where('subject_uuid', $subject)
-            ->where('purpose', $purpose->value)
-            ->values(['lock_version' => new Fragment('lock_version + 1')])
-            ->run();
-
-        if ($affected !== 1) {
-            throw new \RuntimeException('Could not acquire OTP budget lock.');
-        }
+        RowLock::acquire(
+            database: $this->database,
+            table: self::BUDGET_TABLE,
+            key: [
+                'subject_uuid' => $subjectId->toString(),
+                'purpose' => $purpose->value,
+            ],
+            failureMessage: 'Could not acquire OTP budget lock.',
+            onInsert: [
+                'failures' => 0,
+                'window_started_at' => UtcDateTimeCodec::format($this->now()),
+            ],
+        );
     }
 
     private function resetExpiredBudget(
