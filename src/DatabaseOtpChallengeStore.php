@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Componenta\Auth\Otp;
 
 use Componenta\Clock\UtcDateTimeCodec;
-use Componenta\Database\BatchDelete;
-use Componenta\Database\Row;
-use Componenta\Database\RowLock;
-use Componenta\Database\WriterSelect;
+use Componenta\Cycle\Database\BatchDelete;
+use Componenta\Cycle\Database\Row;
+use Componenta\Cycle\Database\RowLock;
+use Componenta\Cycle\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidInterface;
 use Cycle\Database\DatabaseInterface;
