@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, 'refactor/shared-contracts-20261212']
+    branches: [main, 'dev']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -22,13 +22,13 @@ jobs:
           extensions: pdo_sqlite
           tools: composer:v2
       - run: composer validate --strict
-      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
         with:
           packages: arrayable auth auth-http auth-session auth-session-http clock config cycle-database default-value http http-cookie http-csrf-middleware identity random-token resource-stream-writer stream-writer
       - run: composer update --no-interaction --no-progress --prefer-dist
       - run: composer check-platform-reqs
       - name: Verify the coordinated source revisions
-        if: github.ref == 'refs/heads/refactor/shared-contracts-20261212' || github.head_ref == 'refactor/shared-contracts-20261212' || github.base_ref == 'refactor/shared-contracts-20261212'
+        if: github.ref == 'refs/heads/dev' || github.head_ref == 'dev' || github.base_ref == 'dev'
         shell: bash
         run: |
           php -r '
@@ -46,7 +46,7 @@ jobs:
                   }
               }
           '
-      - if: matrix.php == '8.4' || github.ref == 'refs/heads/refactor/shared-contracts-20261212' || github.head_ref == 'refactor/shared-contracts-20261212' || github.base_ref == 'refactor/shared-contracts-20261212'
+      - if: matrix.php == '8.4' || github.ref == 'refs/heads/dev' || github.head_ref == 'dev' || github.base_ref == 'dev'
         run: composer audit --locked --no-interaction
       - run: composer phpstan
       - run: composer test
