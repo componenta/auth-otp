@@ -96,6 +96,8 @@ final readonly class DatabaseOtpChallengeStore implements OtpChallengeStoreInter
                 ->where('subject_uuid', $challenge->subjectId->toString())
                 ->where('purpose', $challenge->purpose->value)
                 ->where('binding', $challenge->binding)
+                // MySQL's utf8mb4_bin equality ignores trailing spaces.
+                ->where(new Fragment('LENGTH(binding) = LENGTH(?)', $challenge->binding))
                 ->where('consumed_at', null)
                 ->values([
                     'consumed_at' => UtcDateTimeCodec::format($challenge->createdAt),

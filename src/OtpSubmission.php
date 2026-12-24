@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
+use Componenta\Auth\Otp\Internal\OtpCode;
 use Componenta\Identity\UuidInterface;
 
 final readonly class OtpSubmission implements \JsonSerializable
@@ -13,9 +14,7 @@ final readonly class OtpSubmission implements \JsonSerializable
         #[\SensitiveParameter]
         public string $code,
     ) {
-        if (preg_match('/\A[0-9]{4,8}\z/D', $code) !== 1) {
-            throw new \InvalidArgumentException('OTP code is invalid.');
-        }
+        OtpCode::assertValid($code);
     }
 
     /** @return array{challengeId: string, code: string} */

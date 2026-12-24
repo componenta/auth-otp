@@ -9,7 +9,7 @@ current public AuthSession UUID.
 
 Security properties:
 
-- CSPRNG numeric codes: six digits by default; four and five digits remain available only as an explicit compatibility setting; for new deployments use at least six digits and retain bounded abuse limits;
+- CSPRNG numeric codes with six, seven or eight digits, defaulting to six;
 - HMAC-SHA-256 verifier with challenge/purpose domain separation;
 - plaintext code is never persisted;
 - single-use atomic verification;
@@ -42,6 +42,7 @@ up to the configured per-challenge maximum. If no attempt is available,
 issuance throws `OtpIssueThrottledException` before a code can be delivered.
 Failures in one challenge spend only its own reserved attempts. Revocation,
 expiry, and replacement for the same binding release unused attempts.
+Replacement requires an exact binding match, including trailing spaces.
 Failed attempts continue to count until the aggregate window resets or a
 valid claim resets it.
 
@@ -64,9 +65,9 @@ application's identifier lookup.
 ## Requirements
 
 PHP 8.4 or newer and the coordinated Componenta Auth 5 dependencies.
-`componenta/auth ^4.0.0`, `componenta/auth-session ^2.0.0` and
+`componenta/auth ^5.0`, `componenta/auth-session ^2.1` and
 `componenta/auth-session-http ^4.0`. The browser transport uses
-`componenta/http-csrf-middleware ^4.0.0`. Unsafe CSRF-protected requests require
+`componenta/http-csrf-middleware ^4.0.2`. Unsafe CSRF-protected requests require
 valid Origin/Referer evidence and an admitted CSRF token.
 
 Upgrade these packages together. Session issuance uses the shared Componenta
@@ -76,10 +77,13 @@ JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
 Encoding and stream failures abort publication with sanitized exceptions;
 credential lifecycle and compensation remain owned by the mechanism.
 
-### Security profile and compatibility
+### Code length
 
-Four- and five-digit codes remain supported for existing consumers; they are
-not a recommended authentication security profile. NIST SP 800-63B-4 requires
+Set `OtpConfig::$digits` to 6, 7 or 8 on both issuance and verification workers.
+If you change the length, let outstanding codes expire before switching workers.
+Keep leading zeros when submitting a code.
+
+NIST SP 800-63B-4 requires
 at least six decimal digits (or equivalent) for out-of-band authentication
 secrets, together with effective account-level rate limiting. It also excludes
 email as an out-of-band authentication channel. Email delivery in this

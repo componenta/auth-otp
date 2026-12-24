@@ -2,6 +2,11 @@
 
 ## Unreleased (3.0.0)
 
+### Changed
+
+- Require 6–8 digits for OTP configuration, generation, issuance and submission.
+  The default remains six. Update workers together after existing short codes expire.
+
 ### Fixed
 
 - Reject a correct OTP when its claim finishes at or after expiry, including
@@ -10,13 +15,11 @@
   A concurrent valid issuance or verification no longer loses the row between
   its no-op INSERT and lock UPDATE. Keep one row per used subject+purpose pair.
 
-### Dependency compatibility
+### Dependencies
 
-- Require Componenta Auth 4, Auth Session 2 and Auth Session HTTP 3, including
-  the CSRF 4 browser transport. Upgrade the authentication packages together;
-  the previous Auth 3 and Session HTTP 2 dependency families are incompatible.
-- Require `componenta/identity ^1.1.1` and test with `componenta/clock ^1.2.0`.
-- Require `componenta/auth-http ^2.0.0` for the shared credential transport.
+- Require Componenta Auth 5, Auth Session 2 and Auth Session HTTP 4.
+- Use `componenta/identity ^1.3`, `componenta/clock ^2.1` and
+  `componenta/auth-http ^2.2` for the shared contracts.
 
 ## v2.0.1 (2026-10-11)
 

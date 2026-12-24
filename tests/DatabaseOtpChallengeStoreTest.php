@@ -134,6 +134,29 @@ final class DatabaseOtpChallengeStoreTest extends TestCase
         );
     }
 
+    public function testReplacementOnlyConsumesChallengesWithTheExactBinding(): void
+    {
+        self::requireSqlite();
+        $uuids = new UuidFactory();
+        $subject = $uuids->generate();
+        $purpose = new OtpPurpose('authentication');
+        $channel = new OtpChannel('email');
+        $manager = self::manager(new OtpConfig(maxAttempts: 1, resendCooldownSeconds: 0, aggregateFailureLimit: 2));
+        $first = $manager->issue($uuids->generate(), $subject, $purpose, $channel, 'café');
+        $other = $manager->issue($uuids->generate(), $subject, $purpose, $channel, 'café ');
+        $replacement = $manager->issue($uuids->generate(), $subject, $purpose, $channel, 'café');
+
+        self::assertSame(OtpVerificationStatus::Invalid, $manager->verify(
+            $first->challenge->uuid, $purpose, 'café', $first->code,
+        )->status);
+        self::assertSame(OtpVerificationStatus::Verified, $manager->verify(
+            $other->challenge->uuid, $purpose, 'café ', $other->code,
+        )->status);
+        self::assertSame(OtpVerificationStatus::Verified, $manager->verify(
+            $replacement->challenge->uuid, $purpose, 'café', $replacement->code,
+        )->status);
+    }
+
     public function testDifferentChannelsShareCapacityAndKeepTheirOwnReservedAttempts(): void
     {
         self::requireSqlite();

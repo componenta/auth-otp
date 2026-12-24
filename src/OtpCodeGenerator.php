@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\Otp;
 
+use Componenta\Auth\Otp\Internal\OtpCode;
+
 final readonly class OtpCodeGenerator
 {
     public function generate(int $digits): string
     {
-        if ($digits < 4 || $digits > 8) {
-            throw new \InvalidArgumentException('OTP digits must be 4-8.');
-        }
+        OtpCode::assertLength($digits);
 
         $max = (10 ** $digits) - 1;
 
